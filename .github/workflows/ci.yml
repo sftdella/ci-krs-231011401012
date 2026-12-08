@@ -1,0 +1,112 @@
+# Pipeline continuous testing aplikasi KRS (pertemuan 14)
+# unit-api lebih dulu; bila lulus, regresi-api, e2e, dan perf-smoke berjalan paralel.
+# Bila unit-api gagal, tiga job lain dilewati (skipped).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  unit-api:
+    name: unit-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Jest: unit, integrasi, API, dan regresi keamanan
+      - run: npm test
+
+  regresi-api:
+    name: regresi-api
+    needs: unit-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Jalankan server KRS
+        run: node src/server.js &
+      - name: Tunggu server siap (/health)
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3000/health && exit 0
+            sleep 1
+          done
+          echo "Server tidak siap dalam 30 detik" && exit 1
+      - name: Regression test API (Newman)
+        run: npm run regression:ci
+      - name: Simpan laporan Newman (JUnit)
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: laporan-newman
+          path: hasil/newman/
+
+  e2e:
+    name: e2e
+    needs: unit-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Pasang browser Chromium
+        run: npx playwright install --with-deps chromium
+      # Playwright menyalakan server sendiri (webServer di playwright.config.js)
+      - name: Skenario UAT (Playwright)
+        run: npm run test:e2e
+      - name: Simpan laporan Playwright (HTML)
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: laporan-playwright
+          path: playwright-report/
+
+  perf-smoke:
+    name: perf-smoke
+    needs: unit-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: grafana/setup-k6-action@v1
+      - name: Jalankan server KRS
+        run: node src/server.js &
+      - name: Tunggu server siap (/health)
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3000/health && exit 0
+            sleep 1
+          done
+          echo "Server tidak siap dalam 30 detik" && exit 1
+      # k6 smoke 30 detik dengan threshold p95 dari pertemuan 12
+      - name: Performance smoke test (k6)
+        run: |
+          mkdir -p hasil/k6
+          npm run perf:smoke:ci
+      - name: Simpan ringkasan k6
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ringkasan-k6
+          path: hasil/k6/
