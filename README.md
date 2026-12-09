@@ -1,5 +1,6 @@
 # Praktik Pertemuan 10–12 — API dan Halaman Web KRS
 
+[![CI](https://github.com/sftdella/ci-krs-231011401012/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sftdella/ci-krs-231011401012/actions/workflows/ci.yml)
 API sederhana untuk latihan integration, regression, smoke, dan API testing (pertemuan 10),
 ditambah halaman web KRS untuk latihan otomasi UI dengan Playwright (pertemuan 11).
 Server memakai modul bawaan Node.js (tanpa Express), jadi cukup Node.js 18 ke atas.
